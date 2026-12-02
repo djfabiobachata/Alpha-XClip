@@ -164,5 +164,8 @@ jobs:
           tag_name: v${{ needs.version.outputs.version }}
           name: Alpha XClip v${{ needs.version.outputs.version }}
           body_path: notes.md
-          files: dist/*
+          files: |
+            dist/*.pkg
+            dist/*.zip
+            dist/*.exe
           make_latest: true
