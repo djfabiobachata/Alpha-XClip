@@ -613,6 +613,14 @@ void AlphaXClipProcessor::setStateInformation (const void* data, int sizeInBytes
     uiScale = juce::jlimit (0.6f, 2.0f, (float) (double) tree.getProperty ("uiScale", 1.0));
     activeSlot = juce::jlimit (0, 1, (int) tree.getProperty ("activeSlot", 0));
     apvts.replaceState (tree);
+
+    // Push every stored value into its parameter explicitly. replaceState skips
+    // parameters whose snapped value looks unchanged, which can leave a raw
+    // in-between value (e.g. 0.29 on a switch) after a host restores a session.
+    for (auto child : apvts.state)
+        if (child.hasType ("PARAM"))
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (apvts.getParameter (child.getProperty ("id").toString())))
+                p->setValueNotifyingHost (p->convertTo0to1 ((float) (double) child.getProperty ("value")));
 }
 
 //==============================================================================

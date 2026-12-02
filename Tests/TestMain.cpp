@@ -205,6 +205,32 @@ int main (int argc, char** argv)
         CHECK (std::abs (juce::Decibels::gainToDecibels (rmsOf (bb, 4800) / (0.5f / std::sqrt (2.0f)))) < 0.05f, "bypass is transparent");
     }
 
+    std::cout << "== State save / restore (host session recall)\n";
+    {
+        auto p = make();
+        juce::Random rng (99);
+        auto params = p->getParameters();
+        std::vector<float> expected;
+        for (auto* prm : params) prm->setValueNotifyingHost (rng.nextFloat());
+        for (auto* prm : params) expected.push_back (prm->getValue());
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        for (auto* prm : params) prm->setValueNotifyingHost (rng.nextFloat());
+        p->setStateInformation (mb.getData(), (int) mb.getSize());
+        bool ok = true;
+        for (int i = 0; i < params.size(); ++i)
+        {
+            auto* rp = dynamic_cast<juce::RangedAudioParameter*> (params[i]);
+            const float want = rp->convertTo0to1 (rp->convertFrom0to1 (expected[(size_t) i]));
+            if (std::abs (params[i]->getValue() - want) > 0.01f)
+            {
+                ok = false;
+                std::cout << "    " << rp->getParameterID() << " got " << params[i]->getValue() << " want " << want << "\n";
+            }
+        }
+        CHECK (ok, "all " << params.size() << " parameters restored exactly");
+    }
+
     std::cout << "== Loudness meter (EBU R128)\n";
     {
         auto p = make();
