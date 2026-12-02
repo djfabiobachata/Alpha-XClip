@@ -62,7 +62,7 @@ jobs:
           path: screenshot.png
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     needs: version
     steps:
       - uses: actions/checkout@v4
