@@ -1,0 +1,168 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PLUGIN_NAME: "Alpha XClip"
+  ARTEFACTS: build/AlphaXClip_artefacts/Release
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        shell: bash
+        run: |
+          VERSION=$(head -n1 VERSION | tr -d '[:space:]')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          RELEASE=false
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              RELEASE=true
+            elif ! git rev-parse "v$VERSION" >/dev/null 2>&1; then
+              # a new version number on main publishes a release automatically
+              RELEASE=true
+            fi
+          fi
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version $VERSION, release: $RELEASE"
+
+  tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+            libfreetype-dev libfontconfig1-dev libasound2-dev xvfb ninja-build
+      - name: Build tests
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DALPHA_XCLIP_BUILD_TESTS=ON
+          cmake --build build --target AlphaXClipTests
+      - name: Run DSP, latency, loudness and GUI performance tests
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" build/AlphaXClipTests_artefacts/Release/AlphaXClipTests screenshot.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshot
+          path: screenshot.png
+
+  macos:
+    runs-on: macos-14
+    needs: version
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (universal arm64 + x86_64)
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+      - name: Build VST3 + AU
+        run: cmake --build build --config Release --target AlphaXClip_VST3 AlphaXClip_AU -- -quiet
+      - name: Ad-hoc sign
+        run: |
+          codesign --force --deep --sign - "$ARTEFACTS/VST3/$PLUGIN_NAME.vst3"
+          codesign --force --deep --sign - "$ARTEFACTS/AU/$PLUGIN_NAME.component"
+          lipo -info "$ARTEFACTS/VST3/$PLUGIN_NAME.vst3/Contents/MacOS/$PLUGIN_NAME"
+      - name: Validate AU (auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$ARTEFACTS/AU/$PLUGIN_NAME.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -strict -v aufx AXcl Alph
+      - name: Validate VST3 (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 7 --validate-in-process --skip-gui-tests \
+            --timeout-ms 600000 --validate "$ARTEFACTS/VST3/$PLUGIN_NAME.vst3"
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p dist stage/vst3 stage/au
+          cp -R "$ARTEFACTS/VST3/$PLUGIN_NAME.vst3" stage/vst3/
+          cp -R "$ARTEFACTS/AU/$PLUGIN_NAME.component" stage/au/
+          pkgbuild --root stage/vst3 --identifier com.alpha.xclip.vst3 --version "$VERSION" \
+            --install-location "/Library/Audio/Plug-Ins/VST3" vst3.pkg
+          pkgbuild --root stage/au --identifier com.alpha.xclip.au --version "$VERSION" \
+            --install-location "/Library/Audio/Plug-Ins/Components" au.pkg
+          sed "s/@VERSION@/$VERSION/g" packaging/mac/distribution.xml > distribution.xml
+          productbuild --distribution distribution.xml --package-path . --resources packaging/mac \
+            "dist/Alpha-XClip-v$VERSION-macOS.pkg"
+          mkdir -p "zip/Alpha XClip"
+          cp -R stage/vst3/* stage/au/* "zip/Alpha XClip/"
+          cp packaging/mac/INSTALL-macOS.txt "zip/Alpha XClip/"
+          (cd zip && ditto -c -k --sequesterRsrc --keepParent "Alpha XClip" "../dist/Alpha-XClip-v$VERSION-macOS.zip")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
+  windows:
+    runs-on: windows-latest
+    needs: version
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build VST3
+        run: cmake --build build --config Release --target AlphaXClip_VST3 -- /m /v:minimal
+      - name: Validate VST3 (pluginval)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          & .\pluginval\pluginval.exe --strictness-level 7 --validate-in-process --skip-gui-tests --timeout-ms 600000 --validate "$env:ARTEFACTS\VST3\$env:PLUGIN_NAME.vst3"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force dist, "zip\Alpha XClip" | Out-Null
+          Copy-Item -Recurse "$env:ARTEFACTS\VST3\$env:PLUGIN_NAME.vst3" "zip\Alpha XClip\"
+          Copy-Item packaging\win\INSTALL-Windows.txt "zip\Alpha XClip\"
+          Compress-Archive -Path "zip\Alpha XClip" -DestinationPath "dist\Alpha-XClip-v$env:VERSION-Windows.zip"
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=$env:VERSION /DSourceDir="$PWD\$env:ARTEFACTS\VST3" /O"$PWD\dist" packaging\win\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  release:
+    runs-on: ubuntu-latest
+    needs: [ version, tests, macos, windows ]
+    if: needs.version.outputs.release == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release notes
+        run: |
+          VERSION=${{ needs.version.outputs.version }}
+          awk -v v="## $VERSION" 'index($0, v)==1 {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md
+          cat packaging/release-footer.md >> notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          name: Alpha XClip v${{ needs.version.outputs.version }}
+          body_path: notes.md
+          files: dist/*
+          make_latest: true

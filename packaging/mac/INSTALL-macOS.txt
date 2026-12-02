@@ -1,0 +1,14 @@
+Alpha XClip - manual installation (macOS)
+=========================================
+
+Tip: the .pkg installer does all of this for you and avoids the Gatekeeper warning.
+
+1. Copy "Alpha XClip.vst3" to:       /Library/Audio/Plug-Ins/VST3/
+2. Copy "Alpha XClip.component" to:  /Library/Audio/Plug-Ins/Components/
+3. The plug-in is not notarized by Apple. Files downloaded as a zip are
+   quarantined by macOS, so remove the quarantine flag once in Terminal:
+
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Alpha XClip.vst3"
+   sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/Components/Alpha XClip.component"
+
+4. Restart your DAW / video editor and rescan plug-ins.

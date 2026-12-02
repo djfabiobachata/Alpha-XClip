@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Alpha XClip @VERSION@</title>
+    <welcome file="welcome.txt" mime-type="text/plain"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <choices-outline>
+        <line choice="vst3"/>
+        <line choice="au"/>
+    </choices-outline>
+    <choice id="vst3" title="VST3 plug-in" description="For FL Studio, Ableton Live, Cubase, Studio One, Reaper, Premiere Pro, DaVinci Resolve and more.">
+        <pkg-ref id="com.alpha.xclip.vst3"/>
+    </choice>
+    <choice id="au" title="Audio Unit plug-in" description="For Logic Pro, GarageBand and Final Cut Pro.">
+        <pkg-ref id="com.alpha.xclip.au"/>
+    </choice>
+    <pkg-ref id="com.alpha.xclip.vst3" version="@VERSION@">vst3.pkg</pkg-ref>
+    <pkg-ref id="com.alpha.xclip.au" version="@VERSION@">au.pkg</pkg-ref>
+</installer-gui-script>

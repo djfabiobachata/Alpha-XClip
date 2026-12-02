@@ -1,0 +1,9 @@
+Alpha XClip - manual installation (Windows)
+===========================================
+
+Tip: the Setup .exe installer does this for you.
+
+1. Copy the "Alpha XClip.vst3" folder to:  C:\Program Files\Common Files\VST3\
+2. Restart your DAW / video editor and rescan plug-ins.
+
+In FL Studio: Options > Manage plugins > Find more plugins (or "Find installed plugins").

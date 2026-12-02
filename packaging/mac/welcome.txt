@@ -1,0 +1,10 @@
+Alpha XClip - mastering clipper and multiband saturator
+
+This installer copies:
+  - Alpha XClip.vst3      -> /Library/Audio/Plug-Ins/VST3
+  - Alpha XClip.component -> /Library/Audio/Plug-Ins/Components
+
+Universal binary: runs natively on Apple Silicon and Intel Macs (macOS 10.13 or newer).
+
+The installer is not notarized: if macOS blocks it, right-click the .pkg file and
+choose "Open", or allow it in System Settings > Privacy & Security.
