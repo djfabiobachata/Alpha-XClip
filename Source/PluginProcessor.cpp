@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "AlphaSafety.h"
 #include "PluginEditor.h"
 #include "Presets.h"
 
@@ -296,6 +297,9 @@ void AlphaXClipProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     for (int b = 0; b < numBands; ++b)
         sBandDrive[b].setTargetValue (fastDbToGain (pBandDrive[b]->load()));
 
+    // --- input safety: hosts and other plug-ins can send NaN / Inf / absurd values
+    alpha_safety::sanitizeInput (buffer.getArrayOfWritePointers(), numCh, numSamples);
+
     // --- input meters --------------------------------------------------------
     for (int c = 0; c < numCh; ++c)
         MeterData::storeMax (meters.inPeak[juce::jmin (c, 1)], buffer.getMagnitude (c, 0, numSamples));
@@ -329,6 +333,17 @@ void AlphaXClipProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             }
         }
         padWritePos = w;
+    }
+
+    // --- self-healing ---------------------------------------------------------
+    // A non-finite value inside a filter / oversampler state would feed itself forever
+    // and the plug-in would stay silent until re-inserted: clear the block, reset the DSP.
+    if (! alpha_safety::isClean (buffer.getArrayOfReadPointers(), numCh, numSamples))
+    {
+        for (int c = 0; c < numCh; ++c)
+            buffer.clear (c, 0, numSamples);
+        resetDsp();
+        loudness.requestReset();
     }
 
     // --- output meters + loudness -------------------------------------------

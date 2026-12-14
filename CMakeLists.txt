@@ -120,7 +120,8 @@ if(ALPHA_XCLIP_BUILD_TESTS)
         JucePlugin_ProducesMidiOutput=0
         JucePlugin_IsMidiEffect=0
         JucePlugin_EditorRequiresKeyboardFocus=0
-        JucePlugin_Enable_ARA=0)
+        JucePlugin_Enable_ARA=0
+        ALPHA_TEST_BUILD=1)
     target_link_libraries(AlphaXClipTests PRIVATE
         AlphaXClipData
         juce::juce_audio_processors

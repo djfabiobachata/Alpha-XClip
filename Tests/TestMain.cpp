@@ -1,6 +1,7 @@
 // Offline test + benchmark tool for Alpha XClip (not part of the plugin)
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "AlphaSafetyTest.h"
 #include <chrono>
 #include <iostream>
 
@@ -265,6 +266,27 @@ int main (int argc, char** argv)
         run (*p, b, 512);
         const double el = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
         std::cout << "  " << c.name << ": " << juce::String (100.0 * el / seconds, 2) << " %\n";
+    }
+
+    std::cout << "== Recovery from NaN / Inf (the plug-in must not stay silent)\n";
+    {
+        for (int block : { 64, 512 })
+        {
+            AlphaXClipProcessor ref, p;
+            const auto clean = alpha_safety_test::runCleanReference (ref, 48000, block, 2);
+            const auto r = alpha_safety_test::runPoisonTest (p, 48000, block, 2);
+            CHECK (r.finite, "output stays finite after a NaN/Inf input block (block " << block << ")");
+            CHECK (alpha_safety_test::backToNormal (r, clean), "level back to normal after a NaN/Inf input block (block "
+                   << block << ", after " << r.peakAfter << ", clean run " << clean.peakAfter << ")");
+        }
+        {
+            AlphaXClipProcessor ref, p;
+            const auto clean = alpha_safety_test::runCleanReference (ref, 48000, 256, 2);
+            const auto r = alpha_safety_test::runPoisonTest (p, 48000, 256, 2, nullptr, [&p] { p.debugPoisonDspState(); });
+            CHECK (r.finite, "output stays finite with a NaN inside the DSP state");
+            CHECK (alpha_safety_test::backToNormal (r, clean), "level back to normal after a NaN inside the DSP state (after "
+                   << r.peakAfter << ", clean run " << clean.peakAfter << ")");
+        }
     }
 
     std::cout << "== GUI\n";

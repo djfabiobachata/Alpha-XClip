@@ -127,6 +127,15 @@ public:
 
     juce::AudioProcessorParameter* getBypassParameter() const override;
 
+   #if ALPHA_TEST_BUILD
+    /** Tests only: puts a NaN straight into the DSP state, as a numerical accident would. */
+    void debugPoisonDspState() noexcept
+    {
+        for (int c = 0; c < maxChannels; ++c)
+            dcY1[c] = std::numeric_limits<float>::quiet_NaN();
+    }
+   #endif
+
     // --- message-thread helpers used by the editor -----------------------
     juce::AudioProcessorValueTreeState apvts;
     xclip::MeterData meters;
