@@ -6,7 +6,9 @@
 // track and inserted again. Alpha D-NOX fixed this on 2026-11-28; the same guard is used here.
 //
 // How:
-//   1. sanitizeInput(): NaN -> 0, +-Inf and absurd values -> clamped to +-kMaxSample.
+//   1. sanitizeInput(): NaN, +-Inf and absurd values (beyond +-kMaxSample, about +40 dBFS)
+//      become 0. They are broken data, not signal: clamping them would hit compressors and
+//      limiters with a +40 dB spike and make them pump for seconds.
 //   2. isClean(): checks the processed block.
 //   3. If a block is not clean the caller clears it and resets every DSP state, so the
 //      plug-in recovers on the next block (a few ms of silence instead of permanent silence).
@@ -46,14 +48,10 @@ inline bool isFinite (double v) noexcept
     sort like the values, so this is a plain integer compare. */
 inline bool inRange (float v) noexcept   { return (detail::bits (v) & detail::kAbsMask) <= detail::kMaxBits; }
 
+/** NaN, +-Inf and absurd values -> 0; everything else unchanged. */
 inline float sanitize (float v) noexcept
 {
-    const uint32_t b = detail::bits (v);
-    if ((b & detail::kAbsMask) <= detail::kMaxBits)
-        return v;
-    if ((b & detail::kExpMask) == detail::kExpMask && (b & 0x007fffffu) != 0)
-        return 0.0f;                                   // NaN
-    return (b & 0x80000000u) ? -kMaxSample : kMaxSample; // +-Inf or absurd value
+    return inRange (v) ? v : 0.0f;
 }
 
 /** Cleans channels [0, numChannels) in place. Returns true if anything had to be changed. */
