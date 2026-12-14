@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- **Fixed: the plug-in could stop working after a while.** After some minutes of use it could go silent (or stop processing) until it was removed from the track and inserted again. The cause was an invalid value (NaN / Inf, for example from the host or another plug-in) getting stuck inside the processing. Invalid input is now cleaned, and if anything goes wrong inside, the plug-in resets itself within one audio block and keeps working.
+
 ## 1.0.0
 
 First release of **Alpha XClip**.
