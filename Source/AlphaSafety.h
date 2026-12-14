@@ -11,21 +11,49 @@
 //   3. If a block is not clean the caller clears it and resets every DSP state, so the
 //      plug-in recovers on the next block (a few ms of silence instead of permanent silence).
 //
+// The checks look at the bits of the numbers, so they keep working even when a file is
+// compiled with fast-math options (/fp:fast, -ffast-math) that let the compiler assume
+// NaN / Inf never happen and silently remove std::isnan / std::isfinite tests.
+//
 // Real-time safe: no allocation, no locks.
 #pragma once
 
-#include <cmath>
+#include <cstdint>
+#include <cstring>
 
 namespace alpha_safety
 {
 /** About +40 dBFS: far above any real signal, low enough that squaring it stays finite. */
 constexpr float kMaxSample = 100.0f;
 
+namespace detail
+{
+    inline uint32_t bits (float v) noexcept   { uint32_t b; std::memcpy (&b, &v, sizeof b); return b; }
+    inline uint64_t bits (double v) noexcept  { uint64_t b; std::memcpy (&b, &v, sizeof b); return b; }
+    constexpr uint32_t kAbsMask   = 0x7fffffffu;
+    constexpr uint32_t kExpMask   = 0x7f800000u;   // all ones: Inf or NaN
+    constexpr uint32_t kMaxBits   = 0x42c80000u;   // bit pattern of 100.0f
+}
+
+/** True for a finite number (works under fast-math too). */
+inline bool isFinite (float v) noexcept  { return (detail::bits (v) & detail::kExpMask) != detail::kExpMask; }
+inline bool isFinite (double v) noexcept
+{
+    return (detail::bits (v) & 0x7ff0000000000000ull) != 0x7ff0000000000000ull;
+}
+
+/** True when |v| <= kMaxSample (false for NaN / Inf). For positive floats the bit patterns
+    sort like the values, so this is a plain integer compare. */
+inline bool inRange (float v) noexcept   { return (detail::bits (v) & detail::kAbsMask) <= detail::kMaxBits; }
+
 inline float sanitize (float v) noexcept
 {
-    if (! (std::abs (v) <= kMaxSample)) // also true for NaN
-        return std::isnan (v) ? 0.0f : (v > 0.0f ? kMaxSample : -kMaxSample);
-    return v;
+    const uint32_t b = detail::bits (v);
+    if ((b & detail::kAbsMask) <= detail::kMaxBits)
+        return v;
+    if ((b & detail::kExpMask) == detail::kExpMask && (b & 0x007fffffu) != 0)
+        return 0.0f;                                   // NaN
+    return (b & 0x80000000u) ? -kMaxSample : kMaxSample; // +-Inf or absurd value
 }
 
 /** Cleans channels [0, numChannels) in place. Returns true if anything had to be changed. */
@@ -38,7 +66,7 @@ inline bool sanitizeInput (float* const* channels, int numChannels, int numSampl
         if (x == nullptr) continue;
         for (int i = 0; i < numSamples; ++i)
         {
-            if (! (std::abs (x[i]) <= kMaxSample))
+            if (! inRange (x[i]))
             {
                 x[i] = sanitize (x[i]);
                 changed = true;
@@ -56,12 +84,9 @@ inline bool isClean (const float* const* channels, int numChannels, int numSampl
         const float* x = channels[c];
         if (x == nullptr) continue;
         for (int i = 0; i < numSamples; ++i)
-            if (! (std::abs (x[i]) <= kMaxSample))
+            if (! inRange (x[i]))
                 return false;
     }
     return true;
 }
-
-/** True for a finite value (handy for single state variables). */
-inline bool isFinite (double v) noexcept { return std::isfinite (v); }
 } // namespace alpha_safety
